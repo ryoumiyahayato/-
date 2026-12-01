@@ -4,13 +4,16 @@
 
 pub mod batch;
 pub mod component;
+pub mod erase;
 pub mod io;
 pub mod math;
 pub mod mesh;
 pub mod subdivide;
+pub mod unbend;
 
 pub use batch::{run_batch, BatchJob, BatchResult};
 pub use component::CurvatureComponent;
+pub use erase::{erase_region, EraseDiagnostics, EraseDirection, EraseParams, EraseRegion};
 pub use io::MeshFormat;
 pub use math::{
     deform_mesh, BendControl, BendMode, CurvatureParams, CurvatureUniform,
@@ -18,6 +21,7 @@ pub use math::{
 };
 pub use mesh::{Mesh, PlanarMesh, Vertex};
 pub use subdivide::{subdivide_to_max_edge, DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_TRIANGLES};
+pub use unbend::{unbend_mesh, UnbendParams};
 
 #[cfg(test)]
 mod tests {
@@ -37,7 +41,7 @@ mod tests {
 
     // Crease and UV splits may duplicate indices without opening the surface.
     // Check paired, oppositely wound geometric edges after exact position welding.
-    fn assert_watertight(mesh: &Mesh) {
+    pub(crate) fn assert_watertight(mesh: &Mesh) {
         assert_eq!(mesh.indices.len() % 3, 0);
         let mut positions = HashMap::<[u32; 3], usize>::new();
         let canonical: Vec<usize> = mesh.vertices.iter().map(|v| {
