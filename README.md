@@ -39,6 +39,8 @@ control to zero; other settings, including optional subdivision, remain in place
 | `math` | `CurvatureParams`, `BendControl`, `BendMode`, `ReferencePlane`, `FalloffProfile`, `deform_mesh`, `DeformDiagnostics`, `CurvatureUniform`, `CURVATURE_WGSL` |
 | `unbend` | `unbend_mesh`, `UnbendParams` |
 | `erase` | `erase_region`, `EraseRegion`, `EraseDirection`, `EraseParams`, `EraseDiagnostics` |
+| `sculpt` | `apply_brush_stroke`, `apply_brush_strokes`, `BrushStroke`, `BrushFalloff`, `BrushDirection`, `SculptDiagnostics` |
+| `gem_cut` | `generate_gem_mesh`, `GemCutStyle`, `GemCutParams`, `ReplacementTarget`, `GemReplaceParams`, `GemReplaceDiagnostics`, `replace_with_gem`, `run_gem_replace_batch`, `GemReplaceBatchJob`, `GemReplaceBatchResult`, `MAX_GEM_SEGMENTS` |
 | `component` | `CurvatureComponent`, slider setters, `set_params`, `params`, `is_dirty`, `update`, `uniform` |
 | `batch` | `BatchJob`, `BatchResult`, `run_batch` |
 
@@ -228,11 +230,107 @@ crease angle. Both operations retain triangle connectivity and coincident seams.
 Neither performs remeshing: erasing a true overhang can collapse or overlap faces,
 and a base passing through the backing cannot preserve solid thickness.
 
+### Local brush sculpting
+
+```rust
+use planar_bend::{apply_brush_strokes, BrushDirection, BrushFalloff, BrushStroke, Mesh};
+
+let panel = Mesh::vertical_relief_panel(4.0, 4.0, 0.2, 8, 8);
+let strokes = [
+    BrushStroke { center: [0.0, 0.0, 0.125], radius: 0.8, strength: 0.1,
+        falloff: BrushFalloff::Smoothstep, direction: BrushDirection::SurfaceNormal,
+        ..Default::default() },
+    BrushStroke { center: [0.8, 0.0, 0.125], radius: 0.5, strength: -0.04,
+        ..Default::default() },
+];
+let (sculpted, diagnostics) = apply_brush_strokes(&panel, &strokes);
+```
+
+Brush distances are measured in the current **3D** mesh coordinates, so strokes
+also work on curved surfaces. Positive strength raises along the chosen unit
+direction; negative strength indents. Smoothstep is the default falloff. Gaussian
+is normalized to zero at the sphere boundary, Linear uses a linear ramp, and
+`FlatTop { inner_ratio }` keeps a constant center with a smooth outer ramp. Ratios
+are in [0, 1]; exactly 1 intentionally selects a hard brush.
+
+`SurfaceNormal` uses normalized vertex normals. Coincident UV/normal seam copies
+share an averaged direction to keep their positions together. Zero/cancelling
+normals fall back to geometric normals, then +Z. `PlaneNormal(XY/XZ/YZ)` uses
++Z/+Y/+X respectively; `Custom` normalizes its finite, nonzero direction. A 3D
+brush can reach both sides of a thin panel when its radius includes both sides.
+
+Boundary and outside positions and UVs stay fixed for each stroke. Global normal
+reconstruction can update their shading normals when an adjacent triangle moves.
+For a sequence, later normal strokes refresh unsplit normals after geometry
+changes. Crease-aware reconstruction runs once at the end with the last stroke's
+crease threshold. An empty sequence returns an exact clone. Diagnostics count
+original vertices whose final positions changed and report the largest **net**
+displacement, excluding vertices appended for shading. Large strokes can still
+fold a surface; connectivity preservation is not collision prevention.
+
+### Parametric gem cuts and replacement
+
+```rust
+use planar_bend::{generate_gem_mesh, replace_with_gem, GemCutParams, GemCutStyle,
+    GemReplaceParams, ReplacementTarget};
+
+let blob = generate_gem_mesh(&GemCutParams {
+    style: GemCutStyle::Octahedron, center: [3.0, 0.0, 0.0], radius: 1.0,
+    ..Default::default()
+});
+let (crisp, diagnostics) = replace_with_gem(&blob, &GemReplaceParams {
+    target: ReplacementTarget::SphereRegion { center: [3.0, 0.0, 0.0], radius: 1.1 },
+    style: GemCutStyle::Icosahedron, auto_fit: true, ..Default::default()
+});
+```
+
+| Style | Polygon facets | Stored triangles |
+| --- | ---: | ---: |
+| Octahedron | 8 | 8 |
+| Dodecahedron | 12 pentagons | 36 |
+| Icosahedron | 20 | 20 |
+| Faceted24 (tetrakis hexahedron) | 24 | 24 |
+| Pyramid (N-sided bipyramid) | 2N | 2N |
+| BrilliantCut (N ring segments) | 2N + 1 | 4N - 2 |
+
+Each polygon facet has one flat normal, including its internal triangulation.
+The default is an 8-segment brilliant cut with table ratio 0.55, crown height
+0.2 and pavilion depth 0.6. Pyramid height ratios and brilliant dimensions are
+relative to the initial girdle radius. Canonical meshes are normalized to their
+circumscribed sphere, then receive `radius`, positive axis `scale`, fixed-axis
+X/Y/Z rotations in that order, and translation to `center`. With unit scales,
+vertices lie at or inside `radius`; general scales give a bound of
+`radius * max(scale)`, subject to f32 rounding. Configurable ring counts are
+limited to 3..=4096. Nonfinite, invalid, overflowing or collapsed transforms are
+rejected with descriptive messages instead of producing invalid geometry.
+
+Replacement selects triangles whose centroids lie inside or on the sphere.
+Automatic fitting uses the centroid and RMS radius of unique positions referenced
+by those triangles; normal/UV duplication does not bias the fit. Selected triangle
+corners outside the selection sphere still participate. `fitted_radius` reports
+the fit **before** `radius_scale`; with `auto_fit = false`, diagnostics report the
+target center/radius. A selection with no triangles returns an unchanged clone
+and zero removals/additions. Unreferenced old vertices are compacted out after a
+successful replacement, while retained vertex attributes stay unchanged.
+
+The inserted gem is watertight. Removing a complete closed blob component also
+keeps the combined mesh closed. Removing part of an attached component can leave
+a boundary: this routine does not stitch the gem to that boundary or perform a
+boolean union. Use a region that contains the complete component for closed-blob
+replacement. `run_gem_replace_batch(&[GemReplaceBatchJob { ... }])` follows
+`run_batch`: sequential load/replace/save, one mesh at a time, with per-job
+`io::Result<GemReplaceDiagnostics>` values. Parameter, fit, generation and I/O
+errors fail that job while later jobs continue. Existing outputs are replaced;
+parent directories must already exist.
+
 ### Fast verification
 
 The five original library tests are retained. Phase 2 adds exactly four small
 tests in `src/unbend.rs` and `src/erase.rs`, covering recovery and reduced bending,
 tiny/zero curvature, circle/polygon automatic erasure, and inward-only behavior.
+Phase 3 adds exactly four more small tests in `src/sculpt.rs` and `src/gem_cut.rs`
+for raise/indent, multi-stroke seam preservation, all six generated gem styles,
+and fitted replacement of a separate spherical component (13 library tests total).
 
 ```text
 cargo check
