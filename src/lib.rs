@@ -4,6 +4,7 @@
 
 pub mod batch;
 pub mod component;
+pub mod decimate;
 pub mod erase;
 pub mod gem_cut;
 pub mod io;
@@ -11,10 +12,12 @@ pub mod math;
 pub mod mesh;
 pub mod sculpt;
 pub mod subdivide;
+pub mod text_emboss;
 pub mod unbend;
 
 pub use batch::{run_batch, BatchJob, BatchResult};
 pub use component::CurvatureComponent;
+pub use decimate::{decimate_mesh, DecimateDiagnostics, DecimateParams, DecimateTarget};
 pub use erase::{erase_region, EraseDiagnostics, EraseDirection, EraseParams, EraseRegion};
 pub use gem_cut::{
     generate_gem_mesh, replace_with_gem, run_gem_replace_batch, GemCutParams, GemCutStyle,
@@ -30,6 +33,8 @@ pub use mesh::{Mesh, PlanarMesh, Vertex};
 pub use sculpt::{apply_brush_stroke, apply_brush_strokes, BrushDirection, BrushFalloff,
     BrushStroke, SculptDiagnostics};
 pub use subdivide::{subdivide_to_max_edge, DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_TRIANGLES};
+pub use text_emboss::{generate_extruded_text_mesh, stamp_text_sdf, TextAlign,
+    TextStampDiagnostics, TextStampParams};
 pub use unbend::{unbend_mesh, UnbendParams};
 
 #[cfg(test)]
