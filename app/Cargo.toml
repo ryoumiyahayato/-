@@ -1,0 +1,11 @@
+[package]
+name = "planar-bend-app"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone mesh editing desktop application for planar-bend"
+publish = false
+
+[dependencies]
+planar-bend = { path = ".." }
+eframe = "0.29"
+rfd = "0.15"

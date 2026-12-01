@@ -9,3 +9,8 @@ readme = "README.md"
 path = "src/lib.rs"
 
 [dependencies]
+
+[workspace]
+members = [".", "app"]
+default-members = ["."]
+resolver = "2"

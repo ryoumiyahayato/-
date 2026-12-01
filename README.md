@@ -7,6 +7,20 @@ A standalone Rust geometry library for desktop, future WASM/mobile frontends,
 and headless batch processing. Pure `std`, an empty `[dependencies]` section,
 and no Blender, renderer, windowing, or GPU runtime requirement.
 
+### Windows desktop app
+
+The optional [`app/`](app/README.md) workspace member provides a standalone
+`planar-bend-app.exe`: a software Z-buffer 3D viewport with turntable orbit/pick
+modes, Bend / Unbend, Erase, Text, Brush, Gem Cut, QEM preview/decimation, undo,
+STL/OBJ import/export, and drag-and-drop batch processing. The root library stays
+dependency-free; only the desktop member depends on `eframe` and `rfd`.
+
+Download **planar-bend-windows-exe** from a successful **Windows executable**
+GitHub Actions run, or build on Windows with
+`cargo build --release -p planar-bend-app`. See the [desktop guide](app/README.md)
+for controls, preview/full-mesh behavior, and batch output rules. Workspace default
+members keep root `cargo check` and `cargo test --lib` focused on the core crate.
+
 ### Embed in a UI
 
 ```rust
