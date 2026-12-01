@@ -41,6 +41,8 @@ control to zero; other settings, including optional subdivision, remain in place
 | `erase` | `erase_region`, `EraseRegion`, `EraseDirection`, `EraseParams`, `EraseDiagnostics` |
 | `sculpt` | `apply_brush_stroke`, `apply_brush_strokes`, `BrushStroke`, `BrushFalloff`, `BrushDirection`, `SculptDiagnostics` |
 | `gem_cut` | `generate_gem_mesh`, `GemCutStyle`, `GemCutParams`, `ReplacementTarget`, `GemReplaceParams`, `GemReplaceDiagnostics`, `replace_with_gem`, `run_gem_replace_batch`, `GemReplaceBatchJob`, `GemReplaceBatchResult`, `MAX_GEM_SEGMENTS` |
+| `text_emboss` | `stamp_text_sdf`, `generate_extruded_text_mesh`, `TextAlign`, `TextStampParams`, `TextStampDiagnostics` |
+| `decimate` | `decimate_mesh`, `DecimateTarget`, `DecimateParams`, `DecimateDiagnostics` |
 | `component` | `CurvatureComponent`, slider setters, `set_params`, `params`, `is_dirty`, `update`, `uniform` |
 | `batch` | `BatchJob`, `BatchResult`, `run_batch` |
 
@@ -323,6 +325,97 @@ replacement. `run_gem_replace_batch(&[GemReplaceBatchJob { ... }])` follows
 errors fail that job while later jobs continue. Existing outputs are replaced;
 parent directories must already exist.
 
+### English text embossing, debossing and extrusion
+
+```rust
+use planar_bend::{stamp_text_sdf, generate_extruded_text_mesh, Mesh,
+    ReferencePlane, TextAlign, TextStampParams};
+
+let panel = Mesh::vertical_relief_panel(3.0, 2.0, 0.2, 24, 16);
+let params = TextStampParams {
+    text: "HI".into(), plane: ReferencePlane::XY, letter_height: 1.0,
+    stroke_width: 0.2, depth: 0.025, bevel_width: 0.025,
+    align: TextAlign::Center, ..Default::default()
+};
+let (embossed, diagnostics) = stamp_text_sdf(&panel, &params);
+let (debossed, _) = stamp_text_sdf(&panel, &TextStampParams {
+    depth: -0.025, ..params.clone()
+});
+let lettering = generate_extruded_text_mesh(&TextStampParams {
+    text: "A1-Z".into(), depth: 0.12, ..params
+});
+```
+
+The built-in vector alphabet supports A-Z, lowercase mapped to uppercase,
+digits, space, and `- . / : _`. Unsupported characters are rejected explicitly.
+Glyphs use a monospaced centerline box two-thirds as wide as `letter_height`;
+round stroke caps extend half `stroke_width` beyond their endpoints. Spacing is
+an additional advance relative to letter height, default 0.25. Alignment uses
+the complete advance box including whitespace and end caps. `center` anchors
+horizontal alignment and the vertical cap-height midpoint; `rotation_deg`
+rotates the layout in-plane around that anchor. `glyph_count` excludes spaces.
+
+Stamping evaluates analytic segment-capsule distances and combines strokes by
+their minimum field value. Thus overlaps do not stack displacement; the field's
+interior overlap magnitude is not a general exact union-boundary distance.
+Positive depth embosses and negative depth debosses in `pull_direction` along
+the selected **plane normal**, on outward-facing triangles only. This works on
+planar and curved height-field surfaces, retaining the reverse-facing backing.
+An inward C1 smoothstep band of `bevel_width` softens the stroke walls; zero width
+uses full depth strictly inside. Boundary/outside positions and UVs stay fixed,
+while crease-aware normals are rebuilt. Sufficient surface sampling is required;
+stamping does not add triangles or prevent deep engraving from crossing a back wall.
+
+Standalone extrusion joins stroke footprints using a shared clipped grid, then
+adds two caps and boundary-only sidewalls. Letter counters (such as the hole in
+A) remain open, and stroke intersections have no overlapping internal prism
+walls. Its contour is a polygonal approximation with spacing at most
+`stroke_width / 3` and `letter_height / 16`. The grid is limited to 65,536 cells;
+requests exceeding that budget fail before allocation. Rotation is applied after
+tessellation to avoid an oversized grid for rotated strings. Extrusion spans
+height zero to `depth * pull_direction`, uses flat caps/vertical walls, and
+resolves `AutoThinAxis` to XY. `bevel_width` affects stamping only. Empty text,
+space-only text and zero depth yield empty extrusion geometry. Collapsed or
+unrepresentable f32 contours are rejected rather than returned as broken solids.
+
+### Spatial QEM decimation
+
+```rust
+use planar_bend::{decimate_mesh, DecimateParams, DecimateTarget, Mesh};
+
+let dense = Mesh::vertical_relief_panel(4.0, 4.0, 0.2, 24, 24);
+let (reduced, diagnostics) = decimate_mesh(&dense, &DecimateParams {
+    target: DecimateTarget::TargetTriangles(400),
+    preserve_boundaries: true, ..Default::default()
+});
+```
+
+The decimator uses expected-linear hash clustering and input scans, without an
+edge-collapse priority queue. It accumulates area-weighted symmetric 4x4 plane
+quadrics **per cell**, using f64 local coordinates. Representatives solve a
+ridge-regularized 3x3 system around the cell vertex average, fall back to that
+average when necessary, and stay within the source points' box in their cell.
+Weighted boundary-plane quadrics protect open edges. Boundary detection uses
+geometric positions so UV/normal seams are not mistaken for open borders.
+Signed dominant-normal buckets separate nearby opposing sheets; bounds classes
+and sparse-extrema neighborhoods help retain dimensions and isolated relief peaks.
+
+`TargetTriangles` estimates cell size from area/bounds and evaluates at most two
+passes against the original mesh, selecting the closer nonempty reduction.
+`CellSize` performs one pass. Target counts are approximate, and detail/feature
+constraints may prevent reaching a requested budget. Inputs already at or below
+the target return an exact clone; if no nonempty reduction is available, the
+original is retained. `used_cell_size = 0` identifies unchanged results.
+
+Collapsed/zero-area triangles and duplicate remapped faces are removed before
+crease-aware normal reconstruction. Output vertex counts include shading splits.
+UVs are averaged from one representative per welded position, so texture seams
+are not preserved. The working storage is linear in input size (including edge
+metadata when boundary protection is enabled). Spatial clustering is an
+approximation: it does not guarantee manifoldness, component separation, or
+exact preservation of every sharp feature. No million-triangle benchmark is
+part of the small test suite.
+
 ### Fast verification
 
 The five original library tests are retained. Phase 2 adds exactly four small
@@ -330,7 +423,10 @@ tests in `src/unbend.rs` and `src/erase.rs`, covering recovery and reduced bendi
 tiny/zero curvature, circle/polygon automatic erasure, and inward-only behavior.
 Phase 3 adds exactly four more small tests in `src/sculpt.rs` and `src/gem_cut.rs`
 for raise/indent, multi-stroke seam preservation, all six generated gem styles,
-and fitted replacement of a separate spherical component (13 library tests total).
+and fitted replacement of a separate spherical component.
+Phase 4 adds exactly four tests for HI emboss/deboss, A1-Z closed extrusion,
+dense panel QEM reduction/bounds, and an exact below-target clone
+(17 library tests total).
 
 ```text
 cargo check
