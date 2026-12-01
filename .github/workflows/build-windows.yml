@@ -1,0 +1,27 @@
+name: Windows executable
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build desktop executable
+        run: cargo build --release -p planar-bend-app
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: planar-bend-windows-exe
+          path: target/release/planar-bend-app.exe
+          if-no-files-found: error
