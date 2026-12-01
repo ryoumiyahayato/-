@@ -1,0 +1,11 @@
+[package]
+name = "planar-bend"
+version = "0.1.0"
+edition = "2021"
+description = "Dependency-free STL/OBJ bending core for interactive and batch applications"
+readme = "README.md"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
