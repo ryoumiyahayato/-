@@ -37,6 +37,8 @@ control to zero; other settings, including optional subdivision, remain in place
 | `io` | `MeshFormat`, byte/string STL and OBJ methods, `Mesh::load` and `Mesh::save` |
 | `subdivide` | `subdivide_to_max_edge`, default iteration and triangle limits |
 | `math` | `CurvatureParams`, `BendControl`, `BendMode`, `ReferencePlane`, `FalloffProfile`, `deform_mesh`, `DeformDiagnostics`, `CurvatureUniform`, `CURVATURE_WGSL` |
+| `unbend` | `unbend_mesh`, `UnbendParams` |
+| `erase` | `erase_region`, `EraseRegion`, `EraseDirection`, `EraseParams`, `EraseDiagnostics` |
 | `component` | `CurvatureComponent`, slider setters, `set_params`, `params`, `is_dirty`, `update`, `uniform` |
 | `batch` | `BatchJob`, `BatchResult`, `run_batch` |
 
@@ -149,11 +151,90 @@ preview approximation; final triangle-based crease normals and subdivision
 are CPU operations. CPU intermediates use f64, GPU math uses f32, and final
 coordinates must fit f32. Shader execution is not part of the local tests.
 
+### Reverse unbending and curvature reduction
+
+```rust
+use planar_bend::{deform_mesh, unbend_mesh, BendControl, CurvatureParams,
+    Mesh, ReferencePlane, UnbendParams};
+
+let flat = Mesh::vertical_relief_panel(100.0, 80.0, 2.0, 8, 8);
+let (curved, _) = deform_mesh(&flat, &CurvatureParams {
+    control: BendControl::AngleDegrees(90.0), plane: ReferencePlane::XY,
+    ..Default::default()
+});
+let (relaxed, diagnostics) = unbend_mesh(&curved, &UnbendParams {
+    source_control: BendControl::AngleDegrees(90.0),
+    target_control: BendControl::AngleDegrees(60.0), // 0.0 fully flattens
+    plane: ReferencePlane::XY, ..Default::default()
+});
+```
+
+Unbending first recovers neutral coordinates and normal relief, then calls the
+existing deformation path for the target. It supports spherical, elliptical,
+and both cylindrical modes. Circular source angles recover the original span
+and neutral height analytically; elliptical offsets use a bounded ellipsoid
+footpoint solve and a damped fit. Curvature controls fit the neutral height.
+The original flat-bounds meaning of `neutral_plane` is retained: using the bent
+bounding box directly would shift relief. Tiny-curvature inversion uses f64
+intermediates and stable rationalized height and `sinc`/`cosc` expressions.
+
+Use the same center, plane, mode, pull direction and neutral fraction that
+describe the source. Specify the plane explicitly for strong bends, where the
+thinnest bounding-box axis can change. Source deformation must be uniform and
+on its regular, unwrapped normal-offset branch; source angles must lie strictly
+between -180 and 180 degrees. A supplied curvature needs an identifiable
+nonoverturning cap. With `preserve_thickness = false`, source angles are limited
+to [-90, 90] degrees because their projected arcs cannot distinguish overhangs.
+Source anti-pinch clipping has discarded information and cannot be undone.
+Singular or inconsistent source fits produce a descriptive panic. Target
+anti-pinch behavior and diagnostics retain their existing meaning.
+
+### Regional erase to base
+
+```rust
+use planar_bend::{erase_region, EraseDirection, EraseParams, EraseRegion,
+    Mesh, ReferencePlane};
+
+let panel = Mesh::vertical_relief_panel(2.0, 2.0, 0.2, 4, 4);
+let (erased, diagnostics) = erase_region(&panel, &EraseParams {
+    region: EraseRegion::Circle { center: [0.0; 2], radius: 1.0 },
+    direction: EraseDirection::InwardToBase,
+    plane: ReferencePlane::XY, feather_width: 0.1,
+    base_height: None, ..Default::default()
+});
+```
+
+Regions also accept `Polygon { points }`, using an implicitly closed, simple
+polygon of either winding. Distances and boundaries use the selected plane's
+U/V coordinates. `pull_direction` identifies the outward height sign.
+`InwardToBase` moves only above-base protrusions; `FlattenAll` also raises
+recesses on the outward-facing surface, leaving a closed panel's backing alone.
+Above-base sidewalls and undersides are erased regardless of their orientation.
+Surface facing is derived from triangle winding, not saved vertex normals.
+
+Feathering uses a C1 smoothstep entirely inside the boundary. Boundary and
+outside positions stay exactly fixed. A zero feather width disables blending.
+An automatic base is the median height of unique outward-facing positions in
+the boundary band, including samples just outside it; zero width requires
+samples on the boundary itself. Choose a quiet band around the unwanted relief.
+If an occupied region has no band samples, supply `base_height` or widen the
+band: the algorithm reports a descriptive panic instead of guessing from distant
+geometry. `Some(height)` uses an absolute height on the selected plane.
+
+`affected_vertices` counts moved source vertices; `clamped_vertices` counts
+those reaching the base at full strength. `estimated_base_height` reports the
+resolved base, including explicit values. Normals are rebuilt with the requested
+crease angle. Both operations retain triangle connectivity and coincident seams.
+Neither performs remeshing: erasing a true overhang can collapse or overlap faces,
+and a base passing through the backing cannot preserve solid thickness.
+
 ### Fast verification
 
-Exactly five small unit tests are defined in `src/lib.rs`:
+The five original library tests are retained. Phase 2 adds exactly four small
+tests in `src/unbend.rs` and `src/erase.rs`, covering recovery and reduced bending,
+tiny/zero curvature, circle/polygon automatic erasure, and inward-only behavior.
 
 ```text
-cargo check -p planar-bend
-cargo test -p planar-bend --lib
+cargo check
+cargo test --lib
 ```

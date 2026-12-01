@@ -250,7 +250,7 @@ pub fn deform_mesh(mesh: &Mesh, params: &CurvatureParams) -> (Mesh, DeformDiagno
     (result, diagnostics)
 }
 
-fn active(delta: [f64; 2], mode: BendMode) -> [f64; 2] {
+pub(crate) fn active(delta: [f64; 2], mode: BendMode) -> [f64; 2] {
     match mode {
         BendMode::CylindricalU => [delta[0], 0.0],
         BendMode::CylindricalV => [0.0, delta[1]],
@@ -368,7 +368,7 @@ fn rotate_from_up(normal: [f64; 3], target: [f64; 3], fallback: [f64; 2]) -> [f6
      normal[2] + direction[1] * change]
 }
 
-fn canonical(value: [f32; 3], plane: ReferencePlane) -> [f64; 3] {
+pub(crate) fn canonical(value: [f32; 3], plane: ReferencePlane) -> [f64; 3] {
     let [x, y, z] = value.map(f64::from);
     match plane {
         ReferencePlane::XY => [x, z, y], ReferencePlane::XZ => [x, y, z],
@@ -376,7 +376,7 @@ fn canonical(value: [f32; 3], plane: ReferencePlane) -> [f64; 3] {
     }
 }
 
-fn from_canonical(value: [f64; 3], plane: ReferencePlane) -> [f32; 3] {
+pub(crate) fn from_canonical(value: [f64; 3], plane: ReferencePlane) -> [f32; 3] {
     let [a, h, b] = value.map(|v| v as f32);
     match plane {
         ReferencePlane::XY => [a, b, h], ReferencePlane::XZ => [a, h, b],
@@ -384,7 +384,7 @@ fn from_canonical(value: [f64; 3], plane: ReferencePlane) -> [f32; 3] {
     }
 }
 
-fn sinc_cosc(theta: f64) -> (f64, f64) {
+pub(crate) fn sinc_cosc(theta: f64) -> (f64, f64) {
     if theta.abs() < 1e-4 {
         let squared = theta * theta;
         (1.0 - squared / 6.0, theta / 2.0 - theta * squared / 24.0)
