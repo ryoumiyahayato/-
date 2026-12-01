@@ -5,21 +5,30 @@
 pub mod batch;
 pub mod component;
 pub mod erase;
+pub mod gem_cut;
 pub mod io;
 pub mod math;
 pub mod mesh;
+pub mod sculpt;
 pub mod subdivide;
 pub mod unbend;
 
 pub use batch::{run_batch, BatchJob, BatchResult};
 pub use component::CurvatureComponent;
 pub use erase::{erase_region, EraseDiagnostics, EraseDirection, EraseParams, EraseRegion};
+pub use gem_cut::{
+    generate_gem_mesh, replace_with_gem, run_gem_replace_batch, GemCutParams, GemCutStyle,
+    GemReplaceBatchJob, GemReplaceBatchResult, GemReplaceDiagnostics, GemReplaceParams,
+    ReplacementTarget, MAX_GEM_SEGMENTS,
+};
 pub use io::MeshFormat;
 pub use math::{
     deform_mesh, BendControl, BendMode, CurvatureParams, CurvatureUniform,
     DeformDiagnostics, FalloffProfile, ReferencePlane, CURVATURE_WGSL,
 };
 pub use mesh::{Mesh, PlanarMesh, Vertex};
+pub use sculpt::{apply_brush_stroke, apply_brush_strokes, BrushDirection, BrushFalloff,
+    BrushStroke, SculptDiagnostics};
 pub use subdivide::{subdivide_to_max_edge, DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_TRIANGLES};
 pub use unbend::{unbend_mesh, UnbendParams};
 
